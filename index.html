@@ -18,7 +18,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system
 header{padding:14px 0;border-bottom:1px solid var(--line)}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .top b{font-weight:800;font-size:18px;color:var(--leaf)}
-select,input{font:16px Figtree,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:8px 12px;width:100%}
+select,input,textarea{font:16px Figtree,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:8px 12px;width:100%}
 .who{width:auto;border-radius:999px;min-height:36px;padding:4px 12px;font-size:14px}
 h1{font-size:30px;line-height:1.05;letter-spacing:-.02em;margin:14px 0 4px;font-weight:800}
 .sub{color:var(--mute);font-size:15px}
@@ -69,6 +69,13 @@ ul{list-style:none;margin:0;padding:0}
 .cnt .df.x2{color:var(--alert)}
 .sum{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px;margin-top:8px}
 .sum span{color:var(--mute)}.sum b{text-align:right;font-variant-numeric:tabular-nums}
+.obs{grid-column:1/-1;display:grid;gap:8px;margin-top:4px}
+.note{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:start}
+.note .w{font-size:12px;color:var(--mute);grid-column:1}
+.note .t{grid-column:1;white-space:pre-wrap;overflow-wrap:anywhere}
+.note .x{grid-column:2;grid-row:1/3;min-height:34px;width:34px;font-size:16px}
+textarea{resize:vertical;min-height:70px}
+.row[data-c]{cursor:pointer}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:92px;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 16px;font-weight:600;font-size:15px;transition:opacity .3s;max-width:calc(100% - 32px);opacity:0;pointer-events:none;z-index:5}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -160,6 +167,7 @@ ul{list-style:none;margin:0;padding:0}
   </section>
 
   <section id="v-item" class="hidden">
+    <div class="good hidden" id="nEd">El código no cambia. El cambio queda anotado en las observaciones y pasa a la hoja Materiales del próximo Excel.</div>
     <div class="f"><label for="nC">Código Agrocumbre</label><input id="nC" placeholder="INA00636" autocapitalize="characters"></div>
     <div class="f"><label for="nN">Nombre</label><input id="nN"></div>
     <div class="two">
@@ -194,7 +202,7 @@ const num=v=>{const x=parseFloat(String(v??'').replace(',','.'));return isFinite
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const dmy=s=>String(s||'').split('-').reverse().join('/');
-let PIN=ls.get('inv_pin')||'',S=null,byC={},view='saldos',fb='',cb='Materia Prima',mode='out',dest='',busy=false,openMov=null,recLines=[],nb='Materia Prima',back='saldos';
+let PIN=ls.get('inv_pin')||'',S=null,byC={},view='saldos',fb='',cb='Materia Prima',mode='out',dest='',busy=false,openMov=null,openItem=null,editC='',recLines=[],nb='Materia Prima',back='saldos';
 
 async function call(fn,...args){
   let r;
@@ -208,29 +216,43 @@ const toast=t=>{const e=$('toast');e.textContent=t;e.classList.add('on');clearTi
 const msg=(el,cls,t)=>{$(el).innerHTML=t?'<div class="'+cls+'">'+esc(t)+'</div>':''};
 function setState(d){S=d;byC={};S.items.forEach(x=>byC[x.c]=x)}
 const bad=x=>x.s<-0.0005;
+const rev=x=>bad(x)||(x.un==null&&x.usado);
+const nN=x=>(S.notas&&S.notas[x.c]||[]).length;
 const W=()=>$('who').value;
 const label=x=>x.n+' · '+x.c;
 const fromLabel=v=>{const m=String(v).match(/([A-Z]{2,6}\d{3,6})\s*$/i);return m?byC[m[1].toUpperCase()]:S.items.find(x=>x.n.toLowerCase()===String(v).trim().toLowerCase())};
 const saldoTxt=x=>fmt(x.s)+' '+x.u+(x.un>1?' (= '+fmt(x.s*x.un,1)+' '+x.us+')':'');
 
 /* ---------- vistas ---------- */
-const VT={saldos:'Saldos',movs:'Movimientos',conteo:'Conteo físico',excel:'Excel',new:'Nuevo movimiento',item:'Insumo nuevo',rec:'Receta'};
+const VT={saldos:'Saldos',movs:'Movimientos',conteo:'Conteo físico',excel:'Excel',new:'Nuevo movimiento',item:'Insumo nuevo',edit:'Editar insumo',rec:'Receta'};
 function show(v){
   view=v;
-  for(const s of ['saldos','movs','conteo','excel','new','item','rec'])$('v-'+s).classList.toggle('hidden',s!==v);
+  for(const s of ['saldos','movs','conteo','excel','new','item','rec'])$('v-'+s).classList.toggle('hidden',s!==(v==='edit'?'item':v));
   document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-pressed',t.dataset.v===v));
   $('title').textContent=VT[v];
   const f=$('fab');f.classList.toggle('hidden',['conteo','excel'].includes(v));
-  f.textContent={saldos:'+ Registrar movimiento',movs:'+ Registrar movimiento',new:mode==='lote'?'Guardar lote':'Guardar',item:'Guardar insumo',rec:'Guardar receta'}[v]||'';
-  ({saldos:rSaldos,movs:rMovs,conteo:rConteo,excel:rExcel,new:rNew,item:()=>{},rec:rRec})[v]();
+  f.textContent={saldos:'+ Registrar movimiento',movs:'+ Registrar movimiento',new:mode==='lote'?'Guardar lote':'Guardar',item:'Guardar insumo',edit:'Guardar cambios',rec:'Guardar receta'}[v]||'';
+  ({saldos:rSaldos,movs:rMovs,conteo:rConteo,excel:rExcel,new:rNew,item:()=>fItem(false),edit:()=>fItem(true),rec:rRec})[v]();
   if(v!=='new'||!busy)window.scrollTo(0,0);
+}
+function fItem(ed){
+  $('nEd').classList.toggle('hidden',!ed);$('nB').classList.toggle('hidden',ed);
+  $('nC').readOnly=ed;msg('nMsg');
+  if(ed){const x=byC[editC];$('nC').value=x.c;$('nN').value=x.n;$('nU').value=x.u;$('nS').value=x.us;$('nUN').value=x.un==null?'':x.un;$('nT').value=x.t||'';$('subt').textContent=x.b+' · saldo '+saldoTxt(x)}
+  else if($('nC').readOnly===false&&editC){['nC','nN','nU','nS','nUN','nT'].forEach(i=>$(i).value='');editC=''}
 }
 function rSaldos(){
   const q=$('q').value.toLowerCase().trim(),all=$('all').checked;
-  const L=S.items.filter(x=>(all||x.usado||x.nuevo)&&(!fb||(fb==='!'?bad(x):x.b===fb))&&(!q||x.n.toLowerCase().includes(q)||x.c.toLowerCase().includes(q)));
+  const L=S.items.filter(x=>(all||x.usado||x.nuevo)&&(!fb||(fb==='!'?rev(x):x.b===fb))&&(!q||x.n.toLowerCase().includes(q)||x.c.toLowerCase().includes(q)));
   L.sort((a,b)=>a.b.localeCompare(b.b)||a.n.localeCompare(b.n));
-  $('lst').innerHTML=L.slice(0,400).map(x=>`<li class="row ${bad(x)?'neg':''}"><div><div class="d">${esc(x.n)}${bad(x)?'<span class="flag">saldo negativo</span>':''}${x.un==null&&x.usado?'<span class="flag">sin UN</span>':''}${x.nuevo?'<span class="tag">nuevo</span>':''}</div><div class="m">${esc(x.c)} · ${esc(x.u)}${x.t?' · '+esc(x.t):''}</div></div><div class="q">${fmt(x.s)}<small>${x.un>1?esc(fmt(x.s*x.un,1)+' '+x.us):esc(x.u)}</small></div></li>`).join('')||'<li class="row"><div class="m">Sin resultados</div></li>';
-  const u=S.items.filter(x=>x.usado).length;$('subt').textContent=`${u} insumos en uso · ${S.items.filter(bad).length} para revisar`;
+  $('lst').innerHTML=L.slice(0,400).map(x=>`<li class="row ${bad(x)?'neg':''}" data-c="${esc(x.c)}"><div><div class="d">${esc(x.n)}${bad(x)?'<span class="flag">saldo negativo</span>':''}${x.un==null&&x.usado?'<span class="flag">sin UN</span>':''}${x.nuevo?'<span class="tag">nuevo</span>':''}${x.ed?'<span class="tag">editado</span>':''}${nN(x)?'<span class="tag">'+nN(x)+' obs.</span>':''}</div><div class="m">${esc(x.c)} · ${esc(x.u)}${x.un!=null?' · UN '+esc(fmt(x.un)):''}${x.t?' · '+esc(x.t):''}</div></div><div class="q">${fmt(x.s)}<small>${x.un>1?esc(fmt(x.s*x.un,1)+' '+x.us):esc(x.u)}</small></div>${openItem===x.c?itemActs(x):''}</li>`).join('')||'<li class="row"><div class="m">Sin resultados</div></li>';
+  const u=S.items.filter(x=>x.usado).length;$('subt').textContent=`${u} insumos en uso · ${S.items.filter(rev).length} para revisar`;
+}
+function itemActs(x){
+  const ns=S.notas&&S.notas[x.c]||[];
+  return `<div class="obs"><div class="acts"><button class="btn" data-ed="${esc(x.c)}">Editar insumo</button></div>`+
+    ns.map(n=>`<div class="note"><span class="w">${esc(n.f)} · ${esc(n.p||'-')}</span><span class="t">${esc(n.t)}</span><button class="x" data-dn="${esc(n.id)}" aria-label="Borrar observación">×</button></div>`).join('')+
+    `<label class="lab" for="obsT">Observación</label><textarea id="obsT" placeholder="Ej.: el UN en el Excel está mal, son 4 galones por caja" maxlength="1000"></textarea><button class="btn line" style="margin-top:0" data-obs="${esc(x.c)}">Guardar observación</button></div>`;
 }
 function rMovs(){
   const L=S.movs.slice().sort((a,b)=>(b.f+b.id).localeCompare(a.f+a.id));let last='',h='';
@@ -354,6 +376,14 @@ async function saveItem(){
   catch(e){msg('nMsg','warn',e.message)}
   busy=false;$('fab').disabled=false;
 }
+async function saveEdit(){
+  if(busy)return;
+  const it={c:editC,n:$('nN').value.trim(),u:$('nU').value.trim(),us:$('nS').value.trim(),un:$('nUN').value.trim(),t:$('nT').value.trim()};
+  busy=true;$('fab').disabled=true;
+  try{setState(await call('apiEditItem',PIN,it,W()));toast('Cambios guardados');busy=false;openItem=editC;show('saldos')}
+  catch(e){msg('nMsg','warn',e.message)}
+  busy=false;$('fab').disabled=false;
+}
 async function saveRec(){
   if(busy)return;
   const lines=recLines.filter(l=>l[0]&&num(l[1])>0);
@@ -382,7 +412,18 @@ $('pin').addEventListener('keydown',e=>{if(e.key==='Enter')$('bPin').click()});
 $('who').addEventListener('change',()=>{ls.set('inv_who',W());if(view==='new')rNew()});
 $('tabs').addEventListener('click',e=>{const t=e.target.closest('.tab');if(t)show(t.dataset.v)});
 $('fb').addEventListener('click',e=>{const t=e.target.closest('.chip');if(!t)return;fb=t.dataset.b;document.querySelectorAll('#fb .chip').forEach(c=>c.setAttribute('aria-pressed',c===t));rSaldos()});
-$('q').addEventListener('input',rSaldos);$('all').addEventListener('change',()=>{rSaldos();fillDl()});
+$('q').addEventListener('input',rSaldos);
+$('lst').addEventListener('click',async e=>{
+  const ed=e.target.closest('[data-ed]');if(ed){editC=ed.dataset.ed;show('edit');return}
+  const ob=e.target.closest('[data-obs]');
+  if(ob){if(busy)return;const t=$('obsT').value.trim();if(!t){toast('Escriba la observación');return}
+    busy=true;ob.disabled=true;try{setState(await call('apiNota',PIN,ob.dataset.obs,t,W()));toast('Observación guardada');rSaldos()}catch(err){toast(err.message);ob.disabled=false}busy=false;return}
+  const dn=e.target.closest('[data-dn]');
+  if(dn){if(busy)return;if(!dn.dataset.ok){dn.dataset.ok=1;dn.textContent='✓';dn.setAttribute('aria-label','Confirmar borrar');toast('Toque ✓ para borrar');return}
+    busy=true;try{setState(await call('apiDelNota',PIN,dn.dataset.dn));toast('Observación borrada');rSaldos()}catch(err){toast(err.message)}busy=false;return}
+  if(e.target.closest('.obs'))return;
+  const li=e.target.closest('.row[data-c]');if(li){openItem=openItem===li.dataset.c?null:li.dataset.c;rSaldos()}
+});$('all').addEventListener('change',()=>{rSaldos();fillDl()});
 $('mlst').addEventListener('click',async e=>{
   const d=e.target.closest('[data-del]');
   if(d){if(d.dataset.ok){try{setState(await call('apiDelete',PIN,d.dataset.del));toast('Eliminado');openMov=null;rMovs()}catch(err){toast(err.message)}}else{d.dataset.ok=1;d.textContent='Confirmar eliminar';d.classList.add('bad')}return}
@@ -400,7 +441,7 @@ $('mode').addEventListener('click',e=>{const t=e.target.closest('.chip');if(t){m
 $('dest').addEventListener('click',e=>{const t=e.target.closest('.chip');if(t){dest=t.dataset.d;$('iD').value='';rNew()}});
 $('iItem').addEventListener('input',rItem);$('iQ').addEventListener('input',rItem);
 $('iD').addEventListener('input',()=>document.querySelectorAll('#dest .chip').forEach(c=>c.setAttribute('aria-pressed',false)));
-$('bNewItem').addEventListener('click',()=>{back='new';show('item')});
+$('bNewItem').addEventListener('click',()=>{back='new';editC='';['nC','nN','nU','nS','nUN','nT'].forEach(i=>$(i).value='');show('item')});
 $('lP').addEventListener('change',rLote);
 $('lL').addEventListener('input',()=>{buildLines();lineCheck()});
 $('lE').addEventListener('input',lineCheck);
@@ -411,8 +452,8 @@ $('rLines').addEventListener('change',e=>{const i=e.target.dataset.ri;if(i==null
   if(e.target.dataset.k==='c'){const x=fromLabel(e.target.value);recLines[i][0]=e.target.value.trim()?(x?x.c:null):''}else recLines[i][1]=num(e.target.value);rRec()});
 $('rLines').addEventListener('click',e=>{const b=e.target.closest('[data-rx]');if(b){recLines.splice(+b.dataset.rx,1);rRec()}});
 $('nB').addEventListener('click',e=>{const t=e.target.closest('.chip');if(!t)return;nb=t.dataset.b;document.querySelectorAll('#nB .chip').forEach(c=>c.setAttribute('aria-pressed',c===t))});
-$('fab').addEventListener('click',()=>{if(view==='saldos'||view==='movs'){show('new')}else if(view==='new')save();else if(view==='item')saveItem();else if(view==='rec')saveRec()});
-setInterval(async()=>{if(!PIN||busy||!S||!['saldos','movs'].includes(view)||document.hidden)return;try{setState(await call('apiInit',PIN));if(!busy&&['saldos','movs'].includes(view))(view==='saldos'?rSaldos:rMovs)()}catch(e){}},60000);
+$('fab').addEventListener('click',()=>{if(view==='saldos'||view==='movs'){show('new')}else if(view==='new')save();else if(view==='item')saveItem();else if(view==='edit')saveEdit();else if(view==='rec')saveRec()});
+setInterval(async()=>{if(!PIN||busy||!S||!['saldos','movs'].includes(view)||document.hidden)return;if(view==='saldos'&&openItem)return;try{setState(await call('apiInit',PIN));if(!busy&&['saldos','movs'].includes(view))(view==='saldos'?rSaldos:rMovs)()}catch(e){}},60000);
 boot();
 }
 </script>
