@@ -202,7 +202,7 @@ const num=v=>{const x=parseFloat(String(v??'').replace(',','.'));return isFinite
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const dmy=s=>String(s||'').split('-').reverse().join('/');
-let PIN=ls.get('inv_pin')||'',S=null,byC={},view='saldos',fb='',cb='Materia Prima',mode='out',dest='',busy=false,openMov=null,openItem=null,editC='',recLines=[],nb='Materia Prima',back='saldos';
+let PIN=ls.get('inv_pin')||'',S=null,byC={},view='saldos',fb='',cb='Materia Prima',mode='out',dest='',busy=false,openMov=null,openItem=null,editC='',ajC='',ajF='',ajM='',recLines=[],nb='Materia Prima',back='saldos';
 
 async function call(fn,...args){
   let r;
@@ -246,14 +246,27 @@ function rSaldos(){
   const L=S.items.filter(x=>(all||x.usado||x.nuevo)&&(!fb||(fb==='!'?rev(x):x.b===fb))&&(!q||x.n.toLowerCase().includes(q)||x.c.toLowerCase().includes(q)));
   L.sort((a,b)=>a.b.localeCompare(b.b)||a.n.localeCompare(b.n));
   $('lst').innerHTML=L.slice(0,400).map(x=>`<li class="row ${bad(x)?'neg':''}" data-c="${esc(x.c)}"><div><div class="d">${esc(x.n)}${bad(x)?'<span class="flag">saldo negativo</span>':''}${x.un==null&&x.usado?'<span class="flag">sin UN</span>':''}${x.nuevo?'<span class="tag">nuevo</span>':''}${x.ed?'<span class="tag">editado</span>':''}${nN(x)?'<span class="tag">'+nN(x)+' obs.</span>':''}</div><div class="m">${esc(x.c)} · ${esc(x.u)}${x.un!=null?' · UN '+esc(fmt(x.un)):''}${x.t?' · '+esc(x.t):''}</div></div><div class="q">${fmt(x.s)}<small>${x.un>1?esc(fmt(x.s*x.un,1)+' '+x.us):esc(x.u)}</small></div>${openItem===x.c?itemActs(x):''}</li>`).join('')||'<li class="row"><div class="m">Sin resultados</div></li>';
-  const u=S.items.filter(x=>x.usado).length;$('subt').textContent=`${u} insumos en uso · ${S.items.filter(rev).length} para revisar`;
+  ajPrev();const u=S.items.filter(x=>x.usado).length;$('subt').textContent=`${u} insumos en uso · ${S.items.filter(rev).length} para revisar`;
 }
 function itemActs(x){
   const ns=S.notas&&S.notas[x.c]||[];
-  return `<div class="obs"><div class="acts"><button class="btn" data-ed="${esc(x.c)}">Editar insumo</button></div>`+
+  return `<div class="obs"><div class="acts"><button class="btn" data-ed="${esc(x.c)}">Editar insumo</button><button class="btn" data-aj="${esc(x.c)}">Ajustar al físico</button></div>`+
+    (ajC===x.c?`<div class="card" style="margin-top:0"><b>Ajuste de inventario</b><div class="hint">Sistema: ${esc(saldoTxt(x))}</div>
+    <div class="f"><label for="ajF">Hay en bodega ahora (${esc(x.u)})</label><input id="ajF" inputmode="decimal" placeholder="0" value="${esc(ajF)}"></div>
+    <div class="f"><label for="ajM">Motivo (obligatorio)</label><textarea id="ajM" placeholder="Ej.: entrada del biorreactor (M-3 + M-4) no registrada; producto ya entregado">${esc(ajM)}</textarea></div>
+    <div id="ajP"></div><button class="btn main" data-ajok="${esc(x.c)}">Registrar ajuste</button></div>`:'')+
     ns.map(n=>`<div class="note"><span class="w">${esc(n.f)} · ${esc(n.p||'-')}</span><span class="t">${esc(n.t)}</span><button class="x" data-dn="${esc(n.id)}" aria-label="Borrar observación">×</button></div>`).join('')+
     `<label class="lab" for="obsT">Observación</label><textarea id="obsT" placeholder="Ej.: el UN en el Excel está mal, son 4 galones por caja" maxlength="1000"></textarea><button class="btn line" style="margin-top:0" data-obs="${esc(x.c)}">Guardar observación</button></div>`;
 }
+function ajCalc(x){
+  const v=$('ajF')?$('ajF').value.trim():ajF;if(v===''||!isFinite(num(v)))return null;
+  const d=+(num(v)-x.s).toFixed(4);
+  if(Math.abs(d)<0.0005)return {d:0,t:'El sistema ya coincide con el físico.'};
+  if(d>0)return {d,ingreso:d,t:`Se registra una ENTRADA de ${fmt(d)} ${x.u} (Ajuste de inventario). Saldo queda en ${fmt(num(v))}.`};
+  if(x.un==null)return {d,t:'Este insumo no tiene UN: corrija la UN con "Editar insumo" antes de ajustar.'};
+  return {d,salida:+(-d*x.un).toFixed(4),t:`Se registra una SALIDA de ${fmt(-d*x.un)} ${x.us} (Ajuste de inventario). Saldo queda en ${fmt(num(v))}.`};
+}
+function ajPrev(){const x=byC[ajC];if(!x||!$('ajP'))return;const r=ajCalc(x);$('ajP').innerHTML=r?'<div class="'+(r.ingreso||r.salida?'good':'warn')+'" style="margin-top:10px">'+esc(r.t)+'</div>':''}
 function rMovs(){
   const L=S.movs.slice().sort((a,b)=>(b.f+b.id).localeCompare(a.f+a.id));let last='',h='';
   for(const m of L){const x=byC[m.c]||{n:m.c,u:'',us:''};
@@ -413,8 +426,21 @@ $('who').addEventListener('change',()=>{ls.set('inv_who',W());if(view==='new')rN
 $('tabs').addEventListener('click',e=>{const t=e.target.closest('.tab');if(t)show(t.dataset.v)});
 $('fb').addEventListener('click',e=>{const t=e.target.closest('.chip');if(!t)return;fb=t.dataset.b;document.querySelectorAll('#fb .chip').forEach(c=>c.setAttribute('aria-pressed',c===t));rSaldos()});
 $('q').addEventListener('input',rSaldos);
+$('lst').addEventListener('input',e=>{if(e.target.id==='ajF'){ajF=e.target.value;ajPrev()}if(e.target.id==='ajM')ajM=e.target.value});
 $('lst').addEventListener('click',async e=>{
   const ed=e.target.closest('[data-ed]');if(ed){editC=ed.dataset.ed;show('edit');return}
+  const aj=e.target.closest('[data-aj]');if(aj){ajC=ajC===aj.dataset.aj?'':aj.dataset.aj;ajF='';ajM='';rSaldos();if(ajC)$('ajF').focus();return}
+  const ok=e.target.closest('[data-ajok]');
+  if(ok){if(busy)return;const x=byC[ok.dataset.ajok],r=ajCalc(x),m=$('ajM').value.trim();
+    if(!r){toast('Escriba cuánto hay en bodega');return}if(!(r.ingreso||r.salida)){toast(r.t);return}if(!m){toast('Escriba el motivo');return}
+    if(!ok.dataset.ok){ok.dataset.ok=1;ok.textContent='Confirmar ajuste';ok.classList.add('bad');return}
+    busy=true;ok.disabled=true;
+    const mov={fecha:today(),codigo:x.c,destino:'Ajuste de inventario',comentario:'Ajuste: '+m};if(r.ingreso)mov.ingreso=r.ingreso;else mov.salida=r.salida;
+    try{setState(await call('apiSave',PIN,[mov],W()));
+      try{setState(await call('apiNota',PIN,x.c,'Ajuste de inventario: sistema '+fmt(x.s)+' → físico '+fmt(x.s+r.d)+' '+x.u+'. Motivo: '+m,W()))}catch(e2){}
+      ajC='';toast('Ajuste registrado');busy=false;rSaldos()}
+    catch(err){toast(err.message);ok.disabled=false}
+    busy=false;return}
   const ob=e.target.closest('[data-obs]');
   if(ob){if(busy)return;const t=$('obsT').value.trim();if(!t){toast('Escriba la observación');return}
     busy=true;ob.disabled=true;try{setState(await call('apiNota',PIN,ob.dataset.obs,t,W()));toast('Observación guardada');rSaldos()}catch(err){toast(err.message);ob.disabled=false}busy=false;return}
